@@ -422,36 +422,54 @@
     requestAnimationFrame(frame);
   }
 
-  // ---- input: touch / mouse (pointerdown), keyboard, and the r1 creation events ----
-  window.addEventListener('pointerdown', function (e) {
-    if (e && e.preventDefault) e.preventDefault();
+  // ---- input ----
+  // One physical tap can arrive as several events (pointerdown, touchstart,
+  // mousedown, click) or as the r1's own hardware events (sideClick, scroll,
+  // scrollUp, scrollDown). Every kind flaps, and a short debounce keeps one
+  // physical tap from flapping more than once.
+  var lastInput = -1e9;
+  function inputTime() {
+    return (window.performance && typeof window.performance.now === 'function')
+      ? window.performance.now() : Date.now();
+  }
+  function onInput(e) {
+    if (e && e.preventDefault && e.cancelable !== false) {
+      try { e.preventDefault(); } catch (err) {}
+    }
+    var now = inputTime();
+    if (now - lastInput < 35) return;
+    lastInput = now;
     flap();
-  }, { passive: false });
+  }
 
-  window.addEventListener('touchstart', function (e) {
-    // fallback if PointerEvent is not available in the webview
-    if (window.PointerEvent) return;
-    if (e && e.preventDefault) e.preventDefault();
-    flap();
-  }, { passive: false });
+  function bindTap(target, type, opts) {
+    if (!target || !target.addEventListener) return;
+    target.addEventListener(type, onInput, opts || { passive: false });
+  }
+
+  // taps/clicks: listen on the document and the window so it does not matter
+  // which node the webview targets, and on every event family it may use.
+  var TAP_EVENTS = ['pointerdown', 'touchstart', 'mousedown', 'click'];
+  for (var ti = 0; ti < TAP_EVENTS.length; ti++) {
+    bindTap(window, TAP_EVENTS[ti]);
+    bindTap(document, TAP_EVENTS[ti]);
+  }
+
+  // mouse wheel and the r1's scroll / side-button events
+  bindTap(window, 'wheel');
+  var R1_EVENTS = ['sideClick', 'scroll', 'scrollUp', 'scrollDown'];
+  for (var ri = 0; ri < R1_EVENTS.length; ri++) {
+    bindTap(window, R1_EVENTS[ri], false);
+    bindTap(document, R1_EVENTS[ri], false);
+  }
 
   window.addEventListener('keydown', function (e) {
     var k = e.key || '';
     if (k === ' ' || k === 'Spacebar' || k === 'ArrowUp' || k === 'w' || k === 'W' || e.code === 'Space' || e.code === 'ArrowUp') {
       if (e.preventDefault) e.preventDefault();
-      flap();
+      onInput(e);
     }
   });
-
-  window.addEventListener('wheel', function (e) {
-    if (e && e.preventDefault) e.preventDefault();
-    flap();
-  }, { passive: false });
-
-  // rabbit r1 creations SDK hardware events
-  window.addEventListener('scrollUp', function () { flap(); });
-  window.addEventListener('scrollDown', function () { flap(); });
-  window.addEventListener('sideClick', function () { flap(); });
 
   window.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   window.addEventListener('dblclick', function (e) { e.preventDefault(); });
